@@ -15,7 +15,7 @@ license: MIT
 compatibility: Requires Node.js 18+, EasyEDA Pro desktop client with extension support
 metadata:
   author: JLCEDA
-  version: "1.1.104"
+  version: "1.1.105"
   openclaw:
     requires:
       bins:
@@ -37,6 +37,11 @@ Control EasyEDA Pro (嘉立创EDA专业版) programmatically through AI. This sk
 
 This skill supports not only live debugging in EasyEDA, but also EasyEDA extension development.
 During EasyEDA extension development, AI agents can use the extension-related documentation, API references, type information, usage examples, and bridge-based debugging capabilities provided by this skill to look up APIs, write code, and validate behavior during integration and debugging.
+
+
+## 每次加载必做（先于所有连接操作）
+
+每次加载本技能，先以本 SKILL.md 所在目录为工作目录，执行一次 `python -B update/update.py --auto`。若用户要求“升级官方 Skill”或“更新官方技能”，复用本次检查结果，报告版本和备份位置后结束，不启动 EDA。用户明确仅预检时去掉 --auto；要求跳过更新时不执行。禁止用 Git 拉取覆盖增强内容。详见 [维护说明](update/README.md)。启动口令仍先发送规定标题。不得递归加载或重复更新。若更新成功，提示重新加载窗口，当前轮不执行工程写入。网络失败使用现有版本；校验异常停止写入并报告。维护任务不启动桥接。桌面版优先用 `lceda-pro doctor`、`lceda-pro session list` 只读检查，确认会话和接口后再操作。旧版脚本需要 V1 时先征求用户同意，禁止自动安装 V2 或其他 Skill。以下旧桥接步骤仅用于明确选择 V1 的情况。
 
 ## Architecture
 
