@@ -2,7 +2,7 @@
 
 /*
  * eda-exec.mjs — Run a JavaScript snippet inside a running EasyEDA Pro client
- * through the bridge server, without PowerShell / shell escaping issues.
+ * through the desktop CLI (explicit --bridge for V1), without PowerShell / shell escaping issues.
  *
  * Usage:
  *   node eda-exec.mjs <code-file.js> [--out result.json] [--window <id>] [--timeout 180] [--unwrap]
@@ -16,6 +16,7 @@
  * Exit codes: 0 ok, 1 execution error, 2 bridge/EDA not reachable.
  */
 
+import { native } from './eda-native.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -33,6 +34,7 @@ function parseArgs(argv) {
 		else if (a === '--timeout') args.timeout = Number(argv[++i]);
 		else if (a === '--list-windows') args.listWindows = true;
 		else if (a === '--unwrap') args.unwrap = true;
+		else if (a === '--bridge') args.bridge = true;
 		else if (a === '--raw') args.raw = true;
 		else rest.push(a);
 	}
@@ -55,6 +57,12 @@ async function discoverPort() {
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
+
+	if (!args.bridge) {
+		const response = native(args);
+		if (args.listWindows) return console.log(JSON.stringify(response, null, 2));
+		return outputResult(args, response);
+	}
 
 	const found = await discoverPort();
 	if (!found) {
@@ -123,6 +131,10 @@ async function main() {
 		process.exit(1);
 	}
 
+	outputResult(args, json);
+}
+
+function outputResult(args, json) {
 	const value = args.unwrap ? json.result : json;
 	const output = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 
@@ -137,6 +149,6 @@ async function main() {
 }
 
 main().catch((e) => {
-	console.error(`[eda-exec] Unexpected failure: ${e && e.stack ? e.stack : e}`);
+	console.error(`[eda-exec] ${e.message}`);
 	process.exit(1);
 });

@@ -43,7 +43,11 @@ During EasyEDA extension development, AI agents can use the extension-related do
 
 每次加载本技能，先以本 SKILL.md 所在目录为工作目录，执行一次 `python -B update/update.py --auto`。若用户要求“升级官方 Skill”或“更新官方技能”，复用本次检查结果，报告版本和备份位置后结束，不启动 EDA。用户明确仅预检时去掉 --auto；要求跳过更新时不执行。禁止用 Git 拉取覆盖增强内容。详见 [维护说明](update/README.md)。启动口令仍先发送规定标题。不得递归加载或重复更新。若更新成功，提示重新加载窗口，当前轮不执行工程写入。网络失败使用现有版本；校验异常停止写入并报告。维护任务不启动桥接。桌面版优先用 `lceda-pro doctor`、`lceda-pro session list` 只读检查，确认会话和接口后再操作。旧版脚本需要 V1 时先征求用户同意，禁止自动安装 V2 或其他 Skill。以下旧桥接步骤仅用于明确选择 V1 的情况。
 
-## Architecture
+## 桌面版默认连接（优先于下方 V1 教程）
+
+启动口令仍先发送规定标题。更新检查后，从本技能根目录运行 `node scripts/eda-exec.mjs --list-windows`。无需安装网关或启动 Node 桥接。无会话时停止并提示打开测试工程；多窗口请用户选择。核对工程、活动文档和授权，再用 `node scripts/eda-exec.mjs <脚本路径> --window <sessionId> --unwrap`。默认调用 lceda-pro；先验证只读返回，未经授权不写入。检查实际返回值，超时可能仍在执行，先回读，禁止自动重试。只有用户明确选择 V1 才使用下方桥接步骤并给执行器加 `--bridge`，不得自动切换。
+
+## Architecture (V1 only)
 
 ```
 ┌───────────┐   HTTP/WS     ┌─────────────────┐   WebSocket   ┌───────────┐
@@ -56,7 +60,7 @@ The server auto-selects an available port from 49620-49629 on startup.
 Both AI and EDA clients auto-discover the server by scanning the port range
 and verifying a handshake (`service: "easyeda-bridge"`).
 
-## Quick Start
+## Quick Start (V1 only)
 
 ### 1. Command Triggers
 
