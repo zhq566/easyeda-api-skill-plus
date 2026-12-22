@@ -1,0 +1,41 @@
+{
+  "_comment": "Example input for sch-layout-plan.mjs — the 点火电路 (ignition driver) page. Copy and edit for your own design.",
+  "frames": {
+    "M1_INPUT": { "x": 50, "y": 55, "w": 340, "h": 300 },
+    "M2_BUCK": { "x": 430, "y": 55, "w": 660, "h": 300 },
+    "M3_LDO": { "x": 1130, "y": 55, "w": 470, "h": 300 },
+    "M4_MCU": { "x": 50, "y": 395, "w": 600, "h": 675 },
+    "M5_IGN": { "x": 690, "y": 395, "w": 550, "h": 675 },
+    "M6_OUT": { "x": 1280, "y": 395, "w": 320, "h": 675 }
+  },
+  "titles": {
+    "M1_INPUT": "① 28V 输入与保护  J1 / F1 / D7 / D3",
+    "M2_BUCK": "② BUCK 降压 28V→5V  U4 MP4560",
+    "M3_LDO": "③ LDO 5V→3.3V  U5 AMS1117",
+    "M4_MCU": "④ 主控 STM32F103C8T6",
+    "M5_IGN": "⑤ 点火驱动 / 电流检测  U1 TPS1HC08",
+    "M6_OUT": "⑥ 输出·调试·指示"
+  },
+  "designators": {
+    "M1_INPUT": ["J1", "F1", "D7", "D3"],
+    "M2_BUCK": ["U4", "L1", "D4", "C17", "C18", "C19", "C20", "C21", "C22", "R14", "R15", "R16", "R19", "R20"],
+    "M3_LDO": ["U5", "C23", "C24", "C25"],
+    "M4_MCU": ["U3", "Y1", "C11", "C12", "C13", "C14", "C15", "C16", "R12", "R13", "SW1"],
+    "M5_IGN": ["U1", "U2", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "C1", "C2", "C3", "C4", "D2"],
+    "M6_OUT": ["J3", "J2", "D5", "D6", "R17", "R18"]
+  },
+  "flagNets": {
+    "09600c32cf7c6473": "GND",
+    "86396f53dd8a29c6": "GND",
+    "ff4cd50ca70cb481": "GND",
+    "623fda4d4b152440": "GND",
+    "93f88a7a6ac9abca": "GND",
+    "5371d9ed2df11447": "GND",
+    "67908e320d06b191": "GND",
+    "390cdfefd6e5b5e9": "GND",
+    "91740d25f7bbad34": "GND",
+    "7001309b66f2ca5a": "GND",
+    "d0ce8a14e8e2623b": "28V",
+    "798c80e352a796ec": "3V3"
+  }
+}

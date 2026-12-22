@@ -1,5 +1,5 @@
 ---
-name: easyeda-api
+name: easyeda-api-skill-main
 description: >-
   EasyEDA Pro API skill for AI agents. Use when working with EasyEDA Pro EDA software,
   including PCB design, schematic editing, footprint/symbol management, and project operations.
@@ -22,6 +22,8 @@ metadata:
         - node
       env:
         - CLAUDE_SKILL_DIR
+modeSlugs:
+  - code
 ---
 
 # EasyEDA Pro API Skill
@@ -31,7 +33,7 @@ Control EasyEDA Pro (嘉立创EDA专业版) programmatically through AI. This sk
 1. **Complete API reference** — 120 classes, 62 enums, 70 interfaces, 19 type aliases
 2. **WebSocket bridge** — Execute code in the running EasyEDA Pro client
 3. **Code patterns** — Common operations for PCB, schematic, library, and project management
-4. **Document source format pointer** — The document source format specifications are published as release archives in a separate repository (https://github.com/easyeda/easyeda-format-skill/releases/latest/download/easyeda-format-skill.zip); this skill only ships a pointer to them
+4. **Document source format pointer** — The document source format specifications are published as release archives in a separate repository (https://github.com/easyeda/easyeda-format-skill/releases/latest/download/easyeda-format-skill.zip); this installation also provides a local offline snapshot
 
 This skill supports not only live debugging in EasyEDA, but also EasyEDA extension development.
 During EasyEDA extension development, AI agents can use the extension-related documentation, API references, type information, usage examples, and bridge-based debugging capabilities provided by this skill to look up APIs, write code, and validate behavior during integration and debugging.
@@ -180,14 +182,7 @@ The full API reference is in the [references/](references/) directory:
 
 ### Document Source Format Documentation
 
-The document source format specifications are **not bundled with this skill**. They are published as release archives in a separate repository.
-
-**Latest release — this link always points to the newest version:**
-https://github.com/easyeda/easyeda-format-skill/releases/latest/download/easyeda-format-skill.zip
-
-[format/README.md](format/README.md) is only a pointer to that archive — do not look for format details in this package.
-
-When the task is about understanding source layout, generating compatible document source, or editing source data that will later be imported back into EasyEDA, download the zip from the link above and unzip it into a temporary directory — never into this skill's own directory. If the download is not possible, tell the user to get the latest release from https://github.com/easyeda/easyeda-format-skill/releases/latest.
+Use the [offline format index](format/index.md) for the local project, schematic and PCB source snapshots. These are local additions, not part of the upstream release. Check version compatibility before editing sources. For current specifications use the [official release](https://github.com/easyeda/easyeda-format-skill/releases/latest/download/easyeda-format-skill.zip), extracted into a temporary directory outside the skill. The upstream relocation notice refers to the official distribution only.
 
 ### API Module Overview
 
@@ -493,13 +488,299 @@ const content = await eda.sys_FileSystem.readFileFromFileSystem(path);
 await eda.sys_FileSystem.saveFileToFileSystem(path, content);
 ```
 
+### 原理图整理、布局与标注（必读）
+
+整理、重排、美化或审查原理图时，先读取并执行[原理图整理规范](references/schematic-cleanup.md)第 0–11 节；第 12–14 节按需启用。只读审查不写入。以下约束优先于规范中的设计建议和后文脚本示例：
+
+1. 只改画法，不改连接、器件、型号、参数或 BOM 公式。已有网络改名、位号重排、跨页迁移及需补器件或改接线的问题只列建议，待用户确认；不猜测未用脚或工程参数。
+2. 修改前保存可恢复副本并导出全图基线网表。逐页处理，按第 11 节自查，复核几何和 ERC/DRC，再导出全图网表，按网络名和位号/引脚集合与基线比较，包含跨页连接。逐页报告差异、错误、警告和未验证项。差异必须为 0；有差异立即停止并回退本次改动。无法导出时停止写入，几何检查只能辅助排查，不能认定网表通过。
+3. 1 格 = 50 mil = 5 个原理图坐标单位。脚本示例的 32 单位短线和递减至 0 的文字间距不是验收标准；短线按格点规划，文字净距至少 1 格，器件间至少 2 格。空间不足则重排或报告，不降低标准。
+
 ### DRC (Design Rule Check)
 
 ```javascript
-// Run DRC check
+// PCB: boolean pass/fail
 const passed = await eda.pcb_Drc.check(true, true, false);
-// passed is boolean: true if DRC passed, false if errors found
+
+// Schematic: grouped COUNTS only — never per-violation detail
+const groups = await eda.sch_Drc.check(false, false, true);
+// -> [ { type: 'fatalError', count: 8 }, { type: 'warn', count: 7 } ]
 ```
+
+`eda.sch_Drc` has exactly **one** method (`check`). There is no `getViolations`, no rule
+enumeration, no log hook — verified by walking the prototype chain. `strict` vs relaxed changes
+nothing, and repeated calls return identical (stable, not cumulative) counts. Schematic DRC is a
+**counter only**; to find *what* is wrong, use the offline geometry audit below.
+
+Two schematic DRC facts that are not in the API docs:
+
+- **An unattached net flag = exactly 1 `fatalError`.** A power/ground symbol that touches no wire
+  raises one fatal error each. A wholesale wire rebuild silently orphans them, because
+  `sch_PrimitiveWire.create()` rejects zero-length lines (the usual 1-unit anchors).
+- **Counts settle asynchronously** and can lag one mutation when several same-net wires are added
+  in one snippet.
+
+### Net names, net flags and attributes (schematic)
+
+Three different objects can put a net name on the drawing, and they behave very differently:
+
+| Carrier | API | Notes |
+| --- | --- | --- |
+| Wire `Name` attribute | `sch_PrimitiveAttribute` | **This is what paints a net label on a wire.** One wire can own several; duplicates appear when the auto-merger joins a stub onto the wire it was drawn against. |
+| Net flag (power/ground symbol) | `sch_PrimitiveComponent.createNetFlag(...)` | The glyph itself names the net; it adds no text label of its own. |
+| Net port / off-page connector | `sch_PrimitiveNetPort` | Not needed on a single-page sheet. |
+
+Rules learned the hard way:
+
+- **`SCH_PrimitiveAttribute` has no delete.** A duplicate label is removed by
+  `modify(attrId, { valueVisible: false })`; `getState_ValueVisible()` is the only visibility
+  read-back (there is no `getState_Visible()`).
+- **One visible `Name` per wire.** Two tags on one wire keep the netlist correct but read like two
+  nets to a human. Deduplicate: keep the tag nearest the pin, hide the rest, and reposition rather
+  than hide when the survivor sits on top of text. `scripts/annot-diff.mjs` diffs two netlist
+  exports and reports visible tags per net plus any wire still carrying more than one tag.
+- **`={Manufacturer Part}` is a live formula, not a value.** Overwriting it with a literal MPN
+  destroys the BOM link. Write a `Value` on a *different* attribute, and restore formula attributes
+  verbatim.
+- **MOVING A POWER FLAG RESETS ITS NET NAME (critical).** `sch_PrimitiveComponent.get([id]) →
+  toAsync() → setState_X/Y → done()` re-materialises the symbol **from its library device**. The
+  generic power symbol (`Device 760230cc1e2e793a`, Description `Power-5V`) comes back with its
+  `Name` and `Global Net Name` attributes reset to the device default — so relocating a 3V3 flag
+  silently renames the entire 3.3 V rail to `+5V` **while the glyph still looks like the original
+  symbol**. Only the netlist reveals it. After any flag move, rewrite both attributes:
+
+  ```js
+  await eda.sch_PrimitiveAttribute.modify(attrNameId,   { value: net, valueVisible: true });
+  await eda.sch_PrimitiveAttribute.modify(attrGlobalId, { value: net });
+  ```
+
+  `scripts/snippets/sch-flag-rename-fix.js` is the ready-made repair;
+  `sch-flag-net-probe.js` prints `getState_Net()` vs `getState_Name()` for every flag so a
+  mismatch is obvious, and `sch-flag-detail.js` dumps each flag's attribute ids and stub polylines.
+- **A flag sitting on a pin reads as an overlap.** Move every such flag 32 units out along a
+  grid-aligned stub (`STUB_LEN = 32`) and hide that stub's own `Name` tag — the flag glyph already
+  names the net, so the tag is a duplicate.
+
+### Offline geometry verification (schematic)
+
+`sch_ManufactureData.getNetlistFile()` sometimes returns `undefined` for every format. When that
+happens — or whenever you have just moved parts and rewired — verify connectivity from raw geometry
+instead of trusting the netlist:
+
+```bash
+# 1. dump parts, pins, wires, flags, DRC from the live page
+node scripts/eda-exec.mjs scripts/snippets/sch-geometry-dump.js --out geom.json --unwrap
+
+# 2. rebuild the electrical graph offline and compare against a known-good baseline
+node scripts/sch-geometry-audit.mjs geom.json --baseline baseline.json
+```
+
+The audit fails (exit 1) on: unattached net flags, multi-net (shorted) pins, collinear overlaps, and
+any pin that should be connected but is not. See `scripts/README.md` for the full report format and
+for `snippets/sch-netflag-anchor.js`, the repair pattern for orphaned flags.
+
+### Module-grouped re-layout (schematic)
+
+Clustered, human-readable layouts are a two-stage **offline** job — never nudge symbols one at a
+time over the bridge:
+
+```bash
+# 1. plan: group components into named module frames and shelf-pack each frame
+node scripts/sch-layout-plan.mjs geom.json modules.json --out plan.json
+
+# 2. emit ordered bridge snippets (A-parts / B-flags / C-wires / Z-texts / Z-chrome)
+node scripts/sch-layout-apply.mjs plan.json --out scripts/snippets/gen
+
+# 3. run them in the order listed in scripts/snippets/gen/RUN.txt
+```
+
+`modules.json` declares `frames` (x/y/w/h), Chinese `titles`, per-module `designators`, a
+`flagNets` id→net override map, and `textHome` for annotation notes. The planner decomposes the page
+into **atoms** (a part plus the flags and wires rigidly attached to it) so nothing is ever moved
+without its wiring; an atom spanning two modules aborts the plan.
+
+Apply order is mandatory: **parts and flags first, wires last**, and wires are *deleted then
+recreated* — EasyEDA merges same-net wires into shared polylines, so `modify(id,{line})` rewrites
+unrelated neighbours. Re-verify with the geometry audit + `eda.sch_Drc.check()` afterwards.
+
+### Geometric verification: does it actually *look* right? (schematic)
+
+Electrical audits answer "is it connected". They do **not** answer "is it readable". Two things
+routinely look broken to a human while every pin is perfectly connected:
+
+```bash
+# symbols colliding / frames not enclosing their contents
+node scripts/eda-exec.mjs scripts/snippets/sch-collision-check.js --out col.json --unwrap
+
+# attribute text (designator / value / MPN) colliding
+node scripts/eda-exec.mjs scripts/snippets/sch-label-check.js --out labels.json --unwrap
+
+# FREE text (module titles, annotation notes) colliding — the gap the two above cannot see
+node scripts/eda-exec.mjs scripts/snippets/sch-text-audit.js --out ta.json --unwrap
+
+# repair: nudge or hide the offending labels
+node scripts/eda-exec.mjs scripts/snippets/sch-label-fix.js --out fix.json --unwrap
+```
+
+Key numbers to demand: `outsideFrames 0`, `rectOverlaps 0`, `partOverlapsStrict 0`, `labels.overlaps 0`,
+`textOverPartStrict 0`, `textOverTextStrict 0`
+— but **only after** an independent check, because those numbers are computed by the same code that
+assumes the coordinate convention below. A self-consistent checker cannot detect a convention bug:
+
+```bash
+# independent proof: asks the EDITOR where primitives are drawn (not a formula)
+node scripts/eda-exec.mjs scripts/snippets/sch-frame-verify.js --out verify.json --unwrap
+```
+
+`sch-frame-verify.js` uses `eda.dmt_EditorControl.zoomToAllPrimitives()` as the oracle. It reports
+`verdict: "FRAMES RENDER ON-SHEET"`, the editor's real bounds, and `coverage` (how many designators
+land inside some frame). `deltaTop` / `deltaBottom` of ~3 units between predicted and editor bounds
+means the convention below is correct; a *minus* deltaBottom or a negative `view.bottom` means the
+frames are mirrored off the sheet regardless of what the stored numbers say.
+
+**Its pass/fail thresholds must be derived from the predicted extent, never hard-coded.** The
+checks are `notMirrored`, `reachesPredictedTop` / `reachesPredictedBottom` (within
+`slack = 40` of the tallest/shortest frame, which absorbs title and flag overhang), and
+`framesInsideSheet` (`maxRenderTop <= 1170`, `minRenderBottom >= 0`). A literal like
+`view.top >= 1000` silently starts failing the moment you legitimately shrink the frames — the
+frames are then correct and the verifier is stale.
+
+**Frame waste is a separate metric.** `outsideFrames 0` only proves containment; a frame can
+contain everything and still be 3× too big. Measure `contentBBox` per frame and demand
+`fillPct = contentArea / frameArea` — a healthy module frame lands at 50–75 %. Average fill below
+40 % means the frames were laid out by hand from a guess instead of fitted to content + margin.
+Fit them with `sch-annot-plan.mjs`: `frame = contentBBox ⊕ MARGIN(30)`, snapped up to the 5-unit
+grid, with the row sharing one top edge and `x2` also covering the title width.
+
+**`sch_PrimitiveRectangle` is the biggest trap in the schematic API** — four facts, all
+undocumented, all verified empirically:
+
+1. There is **no `getState_X()` / `getState_Y()`**. The origin is `getState_TopLeftX()` /
+   `getState_TopLeftY()`. Reading `getState_X()` returns `null`, so a naive dump reports every
+   frame at `0,0` and a naive containment check reports everything as inside.
+2. **The stored `TopLeftY` is the NEGATIVE of the Y the box renders at, and the two mutation paths
+   disagree.** Measured against `zoomToAllPrimitives()` on a live page:
+   - `create(x, Y, w, h)` **draws `[Y-h, Y]`** but **stores `TopLeftY = -Y`**.
+   - `modify(id, {topLeftY: V})` stores `V` **verbatim**, so it draws `[-(V+h), -V]`.
+   - the object `create()` returns reports `+Y`; the object from `getAll()` reports `-Y`.
+
+   Therefore, for any stored rect, **`renderY ∈ [-(TopLeftY+h), -TopLeftY]`** (Y-up: the smaller
+   number is the visual top). To *draw* `[y1, y2]`:
+   - create → `create(x, y1 + h, w, h)` — pass the **upper** edge, **not** `-y1`;
+   - repair → `modify(id, {topLeftY: -y2})` — negate the **lower** edge.
+
+   Note the asymmetry: `create` wants `+y_upper`, `modify` wants `-y_lower`. Both mistakes
+   (`create(x, y1, …)` → renders one frame-height too high; `create(x, -y1, …)` → renders at
+   negative Y, above the page) were actually shipped, and both kept the stored numbers looking
+   plausible while the frames enclosed nothing. **Never compare a raw stored `TopLeftY` against a
+   component's `getState_Y()`** — components and texts live in render space, rectangles do not.
+3. **`sch_PrimitiveText.create()` does NOT negate Y**; it renders at its argument. Only rectangles
+   are mirrored, which is why module titles landed correctly while the frames around them did not.
+4. There is **no `getBoundingBox()`** on a component, and `eda.lib_Symbol.getDocumentSource()` is
+   in the docs but throws `TypeError` at runtime. Symbol extent can only be approximated by the
+   pin bounding box grown by a pad. `sch-collision-check.js` therefore emits two passes —
+   `partOverlaps` (PAD 14, conservative) and `partOverlapsStrict` (pad 6, close to the drawn
+   body). **Judge real collisions by the strict pass.**
+
+For labels: `getState_FontSize()` returns `null` on most attributes and a sub-unit number
+(~`0.0675`) on others, so always fall back to ~10 or every label box collapses to a point and the
+checker reports a perfect page. Visibility is split across `getState_ValueVisible()` /
+`getState_KeyVisible()` — there is no `getState_Visible()` — and a hidden label still holds real
+x/y, so it must be filtered out or it keeps reporting collisions. The common fix is not moving
+text at all: `Name` attributes hold `={Manufacturer Part}`, so 16 long MPN strings sit on the
+drawing; hiding them (`modify(attrId, { valueVisible: false })`) removes most label overlap while
+keeping the symbol and its designator untouched.
+
+#### Free `sch_PrimitiveText` objects (module titles, annotation notes)
+
+The checkers above ignore free texts. `sch-collision-check.js` only compares parts and frames;
+`sch-label-check.js` only compares component attributes. A module title like
+`④ 主控 STM32F103C8T6` and a note like `K_SNS：4252±5%` are `sch_PrimitiveText` primitives, so
+they can sit dead centre on a symbol body forever without any audit flagging it.
+
+```bash
+# find free texts that cover a symbol or each other  (read-only)
+node scripts/eda-exec.mjs scripts/snippets/sch-text-audit.js --out ta.json --unwrap
+# demand textOverPartStrict 0 and textOverTextStrict 0
+```
+
+**Measure the box, never compute it.** There is no per-text bbox property, but
+`await eda.sch_Primitive.getPrimitivesBBox([textId])` returns the real drawn extent
+`{ minX, minY, maxX, maxY }`. Use it. An earlier version of the auditor modelled width as
+`chars × 0.55 em`, which is wrong twice over: the same `'MMMMM'` string measured 148.86 at fs 40
+(0.744 em/char), and CJK is not exactly 1.0 em either. A character model can be off by a third of
+a title width, which is precisely the region where the overlap lives.
+
+**`getState_AlignMode()` is lossy — do not decode it.** `create()` accepts
+`ESCH_PrimitiveTextAlignMode` 1..9 and renders it correctly, but once the model settles a fresh
+`getAll()` reports a *packed* value:
+
+| create arg | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| getter | 2 | 4 | 6 | 3 | 5 | 7 | 4 | 6 | 8 |
+
+Value `4` is produced by both `LEFT_MIDDLE` and `RIGHT_TOP`, so the getter cannot recover the
+alignment at all. Worse, the columns look like a modulo-3 cycle if you assume
+`col=(a-1)%3`, and that reading reports every left-aligned note as centred — it moved a note at
+x=55 to a box starting at x=9.4 and hid the very collision the user was complaining about. If you
+must reason about alignment, reason about **geometry** (`sch-text-cycle.js` dumps each text with
+its measured bbox and `dxMin/dxMax/dyMin/dyMax` relative to the anchor: `dxMin≈0` means left,
+`dxMax≈0` means right, `dxMin≈-w/2` means centre).
+
+The write side is trustworthy and worth memorising:
+
+```
+1 LEFT_TOP      2 LEFT_MIDDLE   3 LEFT_BOTTOM
+4 CENTER_TOP    5 CENTER        6 CENTER_BOTTOM
+7 RIGHT_TOP     8 RIGHT_MIDDLE  9 RIGHT_BOTTOM
+column = floor((a-1)/3)   row = (a-1) % 3
+```
+
+Y is up, so row 0 anchors the ink **top** (`box.y1 = y - h`), row 2 the ink **bottom**
+(`box.y1 = y`). A title authored at `frameX + 12` with align 5 and a 226-unit ink width starts at
+x = −100, well left of the sheet margin — that is exactly how titles end up half outside the page.
+
+**`modify()` on a text is destructive; reposition by `delete` + `create`.** Measured on a live
+page: `modify(id, { alignMode: N })` stores `4N+1` (asked 1 → 5, asked 2 → 9, asked 3 → 13 →
+`undefined`), and it **nulls every style field you did not pass** — `fontSize`, `textColor`,
+`fontName`, `bold`, `italic`, `underLine`. A pass that only wanted to move titles silently
+reverted 22-point bold coloured headings to the default font and re-anchored all thirteen texts to
+the right edge. `create()` by contrast round-trips alignMode 1..9 exactly, so:
+
+```js
+await eda.sch_PrimitiveText.delete(oldId);
+await eda.sch_PrimitiveText.create(x, y, content, rotation, textColor, fontName,
+                                   fontSize, bold, italic, underLine, alignMode);
+```
+
+`modify(id, { x, y })` **with no other key** is safe and preserves alignment, so once a text is
+already correctly anchored, small nudges (respacing notes) should use that form — see
+`--xy-only` in `scripts/sch-text-apply.mjs`.
+
+Pipeline used to fix it (all scripts in `scripts/`, temp JSON in the repo root):
+
+```bash
+node scripts/eda-exec.mjs scripts/snippets/sch-text-audit.js   --out ta.json  --unwrap
+node scripts/eda-exec.mjs scripts/snippets/sch-text-dump-full.js --out tf.json --unwrap
+node scripts/sch-text-plan.mjs ta.json --out plan.json              # frames, clusters, free slots
+node scripts/sch-text-apply.mjs plan.json ta.json tf.json \
+     --out scripts/snippets/gen/text-home.js --align 2              # delete+create
+node scripts/eda-exec.mjs scripts/snippets/gen/text-home.js --out apply.json --unwrap
+node scripts/sch-text-apply.mjs plan2.json ta.json tf.json \
+     --out scripts/snippets/gen/text-respace.js --xy-only           # nudge only
+```
+
+Planning rules that actually mattered: assign each text to its frame by the **anchor point**, not
+by box overlap (a centre-aligned title spills across the border and gets claimed by the wrong
+frame); titles hug the frame's top edge; notes that belong together stay a **cluster** and keep
+their relative offsets; place titles first, then notes widest-first; and grade the required
+clearance 8 → 4 → 2 → 0 so a dense frame degrades instead of returning "no slot". Note pitch must
+exceed the ink height — 12-point notes need ≥13 units or the strict pass still reports
+`textOverText`.
+
+**`zoomToAllPrimitives()` returns a Promise.** Must be awaited, and its bounds are inflated by a
+margin, so it is a direction oracle (is anything drawn left of the margin? above the frame?) — not
+a width measurement. Ink height factor is `LH ≈ 1.02` per line (measured: fs 200 → 204).
 
 ## Common Mistakes
 
