@@ -39,13 +39,19 @@ This skill supports not only live debugging in EasyEDA, but also EasyEDA extensi
 During EasyEDA extension development, AI agents can use the extension-related documentation, API references, type information, usage examples, and bridge-based debugging capabilities provided by this skill to look up APIs, write code, and validate behavior during integration and debugging.
 
 
-## 每次加载必做（先于所有连接操作）
+## 本地使用与手动维护
 
-每次加载本技能，先以本 SKILL.md 所在目录为工作目录，执行一次 `python -B update/update.py --auto`。若用户要求“升级官方 Skill”或“更新官方技能”，复用本次检查结果，报告版本和备份位置后结束，不启动 EDA。用户明确仅预检时去掉 --auto；要求跳过更新时不执行。禁止用 Git 拉取覆盖增强内容。详见 [维护说明](update/README.md)。启动口令仍先发送规定标题。不得递归加载或重复更新。若更新成功，提示重新加载窗口，当前轮不执行工程写入。网络失败使用现有版本；校验异常停止写入并报告。维护任务不启动桥接。桌面版优先用 `lceda-pro doctor`、`lceda-pro session list` 只读检查，确认会话和接口后再操作。旧版脚本需要 V1 时先征求用户同意，禁止自动安装 V2 或其他 Skill。以下旧桥接步骤仅用于明确选择 V1 的情况。
+加载技能、连接嘉立创EDA和执行日常任务时，直接使用本地版本，不检查、下载或安装技能更新。仅当用户明确要求检查或升级本技能时，才按[维护说明](update/README.md)操作。预检不部署，升级须明确授权。禁止用 Git 拉取覆盖增强内容。维护任务不启动嘉立创EDA或桥接；升级成功后提示重载窗口，当前轮不写入工程。
+
+桌面版优先用 `lceda-pro doctor`、`lceda-pro session list` 只读检查，确认会话和接口后再操作。旧版脚本需要 V1 时先征求用户同意，禁止自动安装 V2 或其他 Skill。以下旧桥接步骤仅用于明确选择 V1 的情况。
+
+## DIDO 原理图（按功能触发，必读）
+
+新绘、编辑、整理或评审含数字量输入/输出、DI/DO、光耦输入、高侧或低侧驱动的原理图时，不限页名，先读[原理图整理规范](references/schematic-cleanup.md)第 0–11 节及[DIDO 核心计算](references/dido-calculations.md)。在授权范围内默认补齐简练的计算标注：低温、常温、高温及误差叠加，列出公式、最差工况、裕量、判据与结论。按实际手册核对曲线和保证条件；缺参不臆定，估算不写成保证值。只读时仅输出校核及建议文字，不写图。读图可用 `scripts/datasheet-figures.py`。
 
 ## 桌面版默认连接（优先于下方 V1 教程）
 
-启动口令仍先发送规定标题。更新检查后，从本技能根目录运行 `node scripts/eda-exec.mjs --list-windows`。无需安装网关或启动 Node 桥接。无会话时停止并提示打开测试工程；多窗口请用户选择。核对工程、活动文档和授权，再用 `node scripts/eda-exec.mjs <脚本路径> --window <sessionId> --unwrap`。默认调用 lceda-pro；先验证只读返回，未经授权不写入。检查实际返回值，超时可能仍在执行，先回读，禁止自动重试。只有用户明确选择 V1 才使用下方桥接步骤并给执行器加 `--bridge`，不得自动切换。
+启动口令仍先发送规定标题。从本技能根目录运行 `node scripts/eda-exec.mjs --list-windows`。无需安装网关或启动 Node 桥接。无会话时停止并提示打开测试工程；多窗口请用户选择。核对工程、活动文档和授权，再用 `node scripts/eda-exec.mjs <脚本路径> --window <sessionId> --unwrap`。默认调用 lceda-pro；先验证只读返回，未经授权不写入。检查实际返回值，超时可能仍在执行，先回读，禁止自动重试。只有用户明确选择 V1 才使用下方桥接步骤并给执行器加 `--bridge`，不得自动切换。
 
 ## Architecture (V1 only)
 

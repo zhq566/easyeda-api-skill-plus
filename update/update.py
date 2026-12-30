@@ -52,10 +52,27 @@ def bump(key, data, old, new):
     return result.encode()
 
 
+def version_only(folder, base, incoming):
+    """Compare official releases, not the locally enhanced installation."""
+    a, b = base['files'], incoming['files']
+    if a.keys() != b.keys():
+        return False
+    changed = {k for k in a if a[k] != b[k]}
+    if not changed.issubset({ENTRY, *PACKAGES}):
+        return False
+    for key in changed:
+        original = bump(key, (folder/key).read_bytes(), incoming['version'], base['version'])
+        if digest(original) != a[key]:
+            return False
+    return True
+
+
 def plan(folder, base, incoming):
     old, new = base['version'], incoming['version']
     a,b = base['files'], incoming['files']
     require(a.keys()<=b.keys(), '官方删除文件，需审核：'+str(a.keys()-b.keys()))
+    if version_only(folder, base, incoming):
+        return {}
     changes = {}
     for key, value in b.items():
         if a.get(key)==value:
@@ -128,6 +145,9 @@ def run(apply):
         folder=Path(tmp)/'official'
         release.download(folder,url,checksum)
         changes=plan(folder,base,baseline(folder,version,date,checksum))
+        if not changes:
+            print('仅版本号变化，无实质更新；跳过，保留当前版本和官方基线。')
+            return
         print('预检通过，拟更新：',', '.join(changes))
         if apply:
             commit(changes,Path(os.environ['LOCALAPPDATA'])/'EasyEDA-Skill-Backups'/str(time.time_ns()))
@@ -138,13 +158,13 @@ def run(apply):
 if __name__=='__main__':
     import msvcrt
     sys.stdout.reconfigure(encoding='utf-8',line_buffering=True)
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--auto','--apply',action='store_true')
+    parser=argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('--apply',action='store_true')
     args=parser.parse_args()
     try:
         with (HERE/'.lock').open('a+b') as lock:
             msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
-            run(args.auto)
+            run(args.apply)
     except Exception as exc:
         print('STOP：',exc)
         sys.exit(1)
